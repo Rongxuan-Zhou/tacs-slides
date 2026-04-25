@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1280, initial-scale=1">
+<title>TACS — MS Thesis Defense | Rongxuan Zhou</title>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/theme/white.css" id="theme">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<link rel="stylesheet" href="css/academic.css">
+</head>
+<body>
+
+<div class="reveal">
+<div class="slides">
+
+<!-- ================ 1. Title ================ -->
+<section class="title-slide" data-background-color="#fdfdfc">
+  <div class="title">Training-Free Safety Guidance for<br>
+    Action-Space Diffusion Policies<br>
+    <span style="color:#555; font-size:0.7em;">via Tweedie-Adaptive Constrained Sampling</span>
+  </div>
+  <div class="author"><strong>Rongxuan Zhou</strong></div>
+  <div class="affil">Department of Electrical &amp; Computer Engineering · Northeastern University</div>
+  <div class="affil" style="font-size:0.8em; margin-top:0.3em;">
+    <em>zhou.rongx@northeastern.edu</em>
+  </div>
+  <div class="committee">
+    Advisor: Prof. Gilbert Yang Ye<br>
+    Committee: Prof. Taskin Padir &nbsp;·&nbsp; Prof. Zhi Tan
+  </div>
+  <div class="date">April 2026</div>
+</section>
+
+<!-- ================ 2. Motivation ================ -->
+<section>
+  <h2 class="slide-title">Diffusion Policies Lack an Intrinsic Safety Mechanism</h2>
+  <div class="slide-body">
+    <div class="cols">
+      <div style="flex:1.35;">
+        <video class="fill" loop muted playsinline preload="none">
+          <source src="assets/videos/demo_motivation_vanilla.mp4" type="video/mp4">
+        </video>
+        <figcaption>Vanilla Diffusion Policy passes through the red obstacle on each of three robomimic<sup class="cite">[1]</sup> tasks &mdash; safety violations accumulate during otherwise successful rollouts.</figcaption>
+      </div>
+      <div style="flex:1;">
+        <p>Diffusion policies<sup class="cite">[2]</sup> are the dominant paradigm for learned manipulation<sup class="cite">[3,4,42]</sup>, trained on large-scale demonstrations<sup class="cite">[1,43]</sup> &mdash; yet offer no intrinsic safety mechanism.</p>
+        <p style="margin-top:0.6em;">For example, a trained policy may collide with obstacles, violate joint limits, or exceed velocity bounds. On our Lift task, Vanilla DP violates safety on <strong>6.5&nbsp;&plusmn;&nbsp;3.4%</strong> of steps.</p>
+        <div class="takeaway">
+          <strong>Question.</strong> Can we enforce safety at inference time on a frozen policy &mdash; without retraining?
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="refs three-col">
+    <span class="ref-item"><strong>[1]</strong> Mandlekar et al., CoRL 2021 (robomimic).</span>
+    <span class="ref-item"><strong>[2]</strong> Chi et al., RSS 2023 (Diffusion Policy).</span>
+    <span class="ref-item"><strong>[3]</strong> Ze et al., RSS 2024 (DP3).</span>
+    <span class="ref-item"><strong>[4]</strong> Liu et al., 2025 (RDT).</span>
+    <span class="ref-item"><strong>[42]</strong> Zhao et al., RSS 2023 (ACT).</span>
+    <span class="ref-item"><strong>[43]</strong> Open X-Embodiment, CoRL 2024.</span>
+  </div>
+</section>
+
+<!-- ================ 3. Related Work I ================ -->
+<section>
+  <h2 class="slide-title">Related Work I &mdash; Safe Diffusion on State-Space Planners</h2>
+  <div class="slide-body">
+    <p style="font-size:0.88em; margin:0.1em 0 0.3em 0;">Prior inference-time safety methods target <strong>state-space trajectory planners</strong><sup class="cite">[5]</sup> &mdash; the denoised sequence is a list of waypoints, so a safety barrier evaluates directly on each sampled state.</p>
+    <ul style="font-size:0.82em; line-height:1.35; margin:0.1em 0; padding-left:1.2em;">
+      <li><strong>SafeDiffuser</strong><sup class="cite">[6]</sup> &mdash; per-step CBF-QP<sup class="cite">[7,8]</sup>; formal guarantees, &sim;473 ms overhead.</li>
+      <li><strong>CoDiG</strong><sup class="cite">[9]</sup> &mdash; score + &nabla;B; &sim;20 ms on 2D racing (Frenet coords).</li>
+      <li><strong>SafeFlow</strong><sup class="cite">[10]</sup> / <strong>SafeFlowMatcher</strong><sup class="cite">[11]</sup> &mdash; CBF guidance on flow matching<sup class="cite">[12]</sup>.</li>
+      <li><strong>Constrained Diffusers</strong><sup class="cite">[13]</sup> &mdash; constrained Langevin sampling with discrete CBFs.</li>
+      <li><strong>PPR</strong><sup class="cite">[14]</sup> &mdash; Predict&ndash;Project&ndash;Renoise for hard constraints.</li>
+      <li><strong>DualShield</strong><sup class="cite">[15]</sup> &mdash; Hamilton-Jacobi reachability + diffusion guidance (driving).</li>
+      <li><strong>EB-MBD</strong><sup class="cite">[16]</sup> &mdash; emerging barrier functions for model-based diffusion.</li>
+      <li><strong>SafeBimanual</strong><sup class="cite">[44]</sup> &mdash; guided sampling for bimanual trajectories.</li>
+    </ul>
+    <div class="takeaway" style="font-size:0.88em; margin-top:0.3em;">
+      Shared premise: the denoised sample <em>is</em> the state trajectory. This premise breaks for action-space policies whose output is robot actions, not states.
+    </div>
+  </div>
+  <div class="refs two-col">
+    <span class="ref-item"><strong>[5]</strong> Janner et al., ICML 2022 (Diffuser).</span>
+    <span class="ref-item"><strong>[6]</strong> Xiao et al., 2023 (SafeDiffuser).</span>
+    <span class="ref-item"><strong>[7]</strong> Ames et al., TAC 2017 (CBF).</span>
+    <span class="ref-item"><strong>[8]</strong> Ames et al., ECC 2019 (CBF survey).</span>
+    <span class="ref-item"><strong>[9]</strong> Ma et al., 2025 (CoDiG).</span>
+    <span class="ref-item"><strong>[10]</strong> SafeFlow, 2025.</span>
+    <span class="ref-item"><strong>[11]</strong> SafeFlowMatcher, 2025.</span>
+    <span class="ref-item"><strong>[12]</strong> Lipman et al., ICLR 2023 (flow matching).</span>
+    <span class="ref-item"><strong>[13]</strong> Zhang et al., 2025 (Constrained Diffusers).</span>
+    <span class="ref-item"><strong>[14]</strong> Rochman-Sharabi &amp; Louppe, 2026 (PPR).</span>
+    <span class="ref-item"><strong>[15]</strong> Yang et al., 2026 (DualShield).</span>
+    <span class="ref-item"><strong>[16]</strong> Mishra et al., 2026 (EB-MBD).</span>
+    <span class="ref-item"><strong>[44]</strong> Deng et al., 2025 (SafeBimanual).</span>
+  </div>
+</section>
+
+<!-- ================ 4. Related Work II ================ -->
+<section>
+  <h2 class="slide-title">Related Work II &mdash; Guided Sampling &amp; Safety Primitives</h2>
+  <div class="slide-body">
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; font-size:0.88em;">
+      <div>
+        <h3 style="margin:0.1em 0 0.2em 0;">Action-space diffusion family</h3>
+        <ul style="margin:0 0 0.4em 0; padding-left:1.2em; line-height:1.32;">
+          <li>Diffusion Policy<sup class="cite">[2]</sup> &amp; family: BESO<sup class="cite">[17]</sup>, DP3<sup class="cite">[3]</sup>, RDT<sup class="cite">[4]</sup>, DPPO<sup class="cite">[19]</sup>, contractive<sup class="cite">[20]</sup>.</li>
+          <li><em>Architectural</em> extensions &mdash; none modify the sampler for safety.</li>
+        </ul>
+        <h3 style="margin:0.2em 0 0.2em 0;">Test-time guidance (reward only)</h3>
+        <ul style="margin:0; padding-left:1.2em; line-height:1.32;">
+          <li><strong>VGD</strong><sup class="cite">[21]</sup> Q-value gradient &middot; <strong>GPC</strong><sup class="cite">[22]</sup> score composition &middot; <strong>D3P</strong><sup class="cite">[23]</sup> dynamic step count.</li>
+        </ul>
+      </div>
+      <div>
+        <h3 style="margin:0.1em 0 0.2em 0;">Guided diffusion sampling</h3>
+        <ul style="margin:0 0 0.4em 0; padding-left:1.2em; line-height:1.32;">
+          <li>Classifier<sup class="cite">[24]</sup>, CFG<sup class="cite">[25]</sup>, score-based<sup class="cite">[26]</sup>, TFG<sup class="cite">[27]</sup>, CFG++<sup class="cite">[45]</sup>, DPS<sup class="cite">[28]</sup>, Universal<sup class="cite">[29]</sup>, RePaint<sup class="cite">[30]</sup>.</li>
+        </ul>
+        <h3 style="margin:0.2em 0 0.2em 0;">Tweedie-prediction guidance lineage</h3>
+        <ul style="margin:0; padding-left:1.2em; line-height:1.32;">
+          <li><strong>Shen et al.</strong><sup class="cite">[33]</sup> &mdash; Tweedie gradients misaligned at high noise; motivates our adaptive $g_s(\tau)$.</li>
+          <li><strong>DRaFT</strong><sup class="cite">[31]</sup>, <strong>PIDM</strong><sup class="cite">[32]</sup> &mdash; use $\hat x_0$ at <em>training time</em> (fine-tune / physics loss).</li>
+        </ul>
+      </div>
+    </div>
+    <!-- Safety primitives bottom strip -->
+    <div style="margin-top:0.4em; padding:0.35em 0.6em; border-top:1px solid var(--rule); border-bottom:1px solid var(--rule); background:#fafbfc; font-size:0.82em;">
+      <strong style="color:var(--accent);">Safety primitives TACS builds on:</strong>
+      APF<sup class="cite">[38]</sup> (our PF baseline) &middot;
+      CBFs<sup class="cite">[7,8]</sup> (forward invariance) &middot;
+      Dalal safety layer<sup class="cite">[39]</sup> (closest AP filter).
+    </div>
+    <div class="takeaway" style="margin-top:0.35em; font-size:0.9em;">
+      None above address <strong>inference-time safety for action-space policies</strong>. TACS fills this gap.
+    </div>
+  </div>
+  <div class="refs three-col">
+    <span class="ref-item"><strong>[17]</strong> Reuss et al., RSS 2023 (BESO).</span>
+    <span class="ref-item"><strong>[19]</strong> DPPO, 2025.</span>
+    <span class="ref-item"><strong>[20]</strong> Abyaneh et al., 2026 (contractive).</span>
+    <span class="ref-item"><strong>[21]</strong> Ye et al., 2025 (VGD).</span>
+    <span class="ref-item"><strong>[22]</strong> GPC, 2025.</span>
+    <span class="ref-item"><strong>[23]</strong> Yu et al., 2025 (D3P).</span>
+    <span class="ref-item"><strong>[24]</strong> Dhariwal &amp; Nichol, NeurIPS 2021.</span>
+    <span class="ref-item"><strong>[25]</strong> Ho &amp; Salimans, 2022 (CFG).</span>
+    <span class="ref-item"><strong>[26]</strong> Song et al., ICLR 2021 (score).</span>
+    <span class="ref-item"><strong>[27]</strong> Ye et al., 2024 (TFG).</span>
+    <span class="ref-item"><strong>[28]</strong> Chung et al., ICLR 2023 (DPS).</span>
+    <span class="ref-item"><strong>[29]</strong> Bansal et al., CVPR 2023 (Universal).</span>
+    <span class="ref-item"><strong>[30]</strong> Lugmayr et al., CVPR 2022 (RePaint).</span>
+    <span class="ref-item"><strong>[31]</strong> Clark et al., ICLR 2024 (DRaFT).</span>
+    <span class="ref-item"><strong>[32]</strong> Bastek et al., 2025 (PIDM).</span>
+    <span class="ref-item"><strong>[33]</strong> Shen et al., 2024 (misaligned grad).</span>
+    <span class="ref-item"><strong>[7]</strong> Ames et al., TAC 2017 (CBF). <strong>[8]</strong> Ames et al., ECC 2019.</span>
+    <span class="ref-item"><strong>[38]</strong> Khatib, IJRR 1986 (APF). <strong>[39]</strong> Dalal et al., 2018.</span>
+    <span class="ref-item"><strong>[45]</strong> Chung et al., ICLR 2025 (CFG++).</span>
+  </div>
+</section>
+
+<!-- ================ 5. Related Work III — Positioning (Table 1 full, 12 rows) ================ -->
+<section>
+  <h2 class="slide-title">Related Work III &mdash; Positioning (paper Table&nbsp;1)</h2>
+  <div class="slide-body">
+    <table class="tbl-center" style="font-size:0.64em; width:98%;">
+      <thead>
+      <tr><th style="text-align:center;">Method</th><th style="text-align:center;">Target</th><th style="text-align:center;">Goal</th><th style="text-align:center;">Mechanism</th><th style="text-align:center;">TF</th><th style="text-align:center;">Manip.</th><th style="text-align:center;">Extra latency (vs.&nbsp;vanilla)</th></tr>
+      </thead>
+      <tbody>
+      <tr><td>SafeDiffuser<sup class="cite">[6]</sup></td><td>SP</td><td>Safety</td><td>CBF-QP per step</td><td>&check;</td><td>&times;<sup>&dagger;</sup></td><td>~473 ms</td></tr>
+      <tr><td>CoDiG<sup class="cite">[9]</sup></td><td>SP</td><td>Safety</td><td>Score + &nabla;B</td><td>&check;</td><td>&times;<sup>&Dagger;</sup></td><td>~20 ms</td></tr>
+      <tr><td>SafeFlow<sup class="cite">[10]</sup></td><td>SP (FM)</td><td>Safety</td><td>CBF-QP on FM</td><td>&check;</td><td>&times;</td><td>n/r</td></tr>
+      <tr><td>SafeFlowMatcher<sup class="cite">[11]</sup></td><td>SP (FM)</td><td>Safety</td><td>Predict-correct</td><td>&check;</td><td>&times;</td><td>n/r</td></tr>
+      <tr><td>Constrained Diff.<sup class="cite">[13]</sup></td><td>SP</td><td>Safety</td><td>Constrained Langevin</td><td>&check;</td><td>&times;</td><td>n/r</td></tr>
+      <tr><td>PPR<sup class="cite">[14]</sup></td><td>SP</td><td>Safety</td><td>Predict-Project-Renoise</td><td>&check;</td><td>&times;</td><td>n/r</td></tr>
+      <tr><td>DualShield<sup class="cite">[15]</sup></td><td>SP</td><td>Safety</td><td>Reachability + guidance</td><td>&check;</td><td>&times;</td><td>n/r</td></tr>
+      <tr><td>EB-MBD<sup class="cite">[16]</sup></td><td>SP</td><td>Safety</td><td>Emerging barrier fns</td><td>&check;</td><td>&times;</td><td>n/r</td></tr>
+      <tr><td>SafeBimanual<sup class="cite">[44]</sup></td><td>SP (bimanual)</td><td>Safety</td><td>Guided sampling</td><td>&check;</td><td>&check;<sup>&lowast;</sup></td><td>n/r</td></tr>
+      <tr><td>PRESTO<sup class="cite">[34]</sup></td><td>SP</td><td>Safety</td><td>Hinge loss (training)</td><td>&times;</td><td>&times;</td><td>&mdash;</td></tr>
+      <tr><td>VGD<sup class="cite">[21]</sup></td><td>AP</td><td>Reward</td><td>Q-value guidance</td><td>&check;</td><td>&check;</td><td>&asymp;vanilla</td></tr>
+      <tr class="total"><td><strong>TACS (ours)</strong></td><td><strong>AP</strong></td><td><strong>Safety</strong></td><td><strong>Tweedie x&#770;&#8320; barrier</strong></td><td><strong>&check;</strong></td><td><strong>&check;</strong></td><td><strong>&asymp;vanilla</strong></td></tr>
+      </tbody>
+    </table>
+    <div class="takeaway" style="margin-top:0.5em; font-size:0.88em;">
+      TACS is the first method combining inference-time safety guidance, action-space policies, and manipulation. Every other cell of this matrix is already covered; this one was not.
+    </div>
+  </div>
+  <div class="refs">
+    <span class="ref-item">SP = state-space planner; AP = action-space policy; FM = flow matching; TF = training-free; n/r = not reported; &mdash; = training-time only (no inference overhead); &asymp;vanilla = no measurable overhead.
+      <sup>&dagger;</sup> Evaluated on Walker2D/Hopper/Maze, not manipulation.
+      <sup>&Dagger;</sup> Autonomous racing.
+      <sup>&lowast;</sup> Bimanual collision only.</span>
+    <span class="ref-item"><strong>[34]</strong> PRESTO, 2025.  <strong>[44]</strong> Deng et al., 2025 (SafeBimanual).</span>
+  </div>
+</section>
+
+<!-- ================ 6. Preliminaries divider ================ -->
+<section class="section-divider" data-background-color="#fdfdfc">
+  <div class="sec-num">&sect; 2</div>
+  <div class="sec-title">Preliminaries</div>
+</section>
+
+<!-- ================ 7. Prelim I — Action-space DP ================ -->
+<section>
+  <h2 class="slide-title">Preliminaries I &mdash; Action-Space Diffusion Policy</h2>
+  <div class="slide-body">
+    <p>A diffusion policy<sup class="cite">[2]</sup> models the conditional distribution of an <em>action chunk</em> $a \in \mathbb{R}^{H \times D_a}$ ($H$&nbsp;= prediction horizon, $D_a$&nbsp;= action dim) given an observation window $o$, by iterative denoising<sup class="cite">[35]</sup>:
+    $$ \mathcal{L}_{\text{denoise}} \;=\; \mathbb{E}_{a_0, \epsilon, t}\, \big\| \epsilon - \epsilon_\theta\big(\sqrt{\bar\alpha_t}\, a_0 + \sqrt{1-\bar\alpha_t}\, \epsilon,\; t,\; o\big) \big\|^2. $$
+    We write $x_t$ interchangeably with $a_t$ for the noised action at diffusion step&nbsp;$t$.</p>
+    <p><strong>Key architectural distinction from state-space planners:</strong> the denoised sequence is <em>actions</em>, not states; observations enter the network as a <em>global conditioning vector</em>, not as per-step state.</p>
+    <p><strong>Action-space assumption.</strong> We focus on the <em>absolute end-effector</em> mode used in the robomimic Diffusion Policy checkpoints: the first three dimensions $a[h, :3]$ directly represent the Cartesian EE position $p_h \in \mathbb{R}^3$ at horizon step $h$. Rotation and gripper dimensions make up the remainder.</p>
+    <div class="takeaway">Setup: a <strong>frozen</strong> absolute-EE diffusion policy. TACS must act without retraining, operating only on the Tweedie-predicted EE positions&nbsp;$p_h$.</div>
+  </div>
+  <div class="refs">
+    <span class="ref-item"><strong>[2]</strong> Chi et al., RSS 2023 (Diffusion Policy).</span>
+    <span class="ref-item"><strong>[35]</strong> Ho et al., NeurIPS 2020 (DDPM).</span>
+  </div>
+</section>
+
+<!-- ================ 8. Prelim II — DDIM + Tweedie ================ -->
+<section>
+  <h2 class="slide-title">Preliminaries II &mdash; DDIM Sampling and Tweedie's Formula</h2>
+  <div class="slide-body">
+    <p>DDIM<sup class="cite">[36]</sup> uses Tweedie's formula<sup class="cite">[37]</sup> to expose a one-step estimate of the clean sample from the current noisy iterate&nbsp;$x_t$:
+    $$ \hat{x}_0 \;=\; \frac{x_t - \sqrt{1-\bar\alpha_t}\,\epsilon_\theta(x_t, t, o)}{\sqrt{\bar\alpha_t}}. $$</p>
+    <p>Here $\hat{x}_0 = \mathbb{E}[x_0 \mid x_t]$ is the MMSE estimate of the clean sample, and its quality improves monotonically as $t \to 0$. The DDIM update propagates $\hat{x}_0$ to the next iterate:
+    $$ x_{t-1} \;=\; \sqrt{\bar\alpha_{t-1}}\, \hat{x}_0 \;+\; \sqrt{1-\bar\alpha_{t-1}}\, \epsilon_\theta(x_t, t, o). $$
+    In our setting $\hat{x}_0[h,:3] = \hat{p}_h$, the predicted EE position &mdash; the geometric object TACS modifies. Prior work operates on $\hat{x}_0$ for physics losses<sup class="cite">[32]</sup> and reward fine-tuning<sup class="cite">[31]</sup>; TACS extends this line to inference-time safety guidance.</p>
+    <div class="takeaway">
+      $\hat{x}_0$ is a <strong>semantic, low-noise proxy</strong> for the final action &mdash; the only site where a mid-denoising geometric safety check is meaningful.
+    </div>
+  </div>
+  <div class="refs two-col">
+    <span class="ref-item"><strong>[36]</strong> Song et al., ICLR 2021 (DDIM).</span>
+    <span class="ref-item"><strong>[37]</strong> Efron, JASA 2011 (Tweedie's formula).</span>
+    <span class="ref-item"><strong>[32]</strong> Bastek et al., 2025 (PIDM).</span>
+    <span class="ref-item"><strong>[31]</strong> Clark et al., 2024 (DRaFT).</span>
+  </div>
+</section>
+
+<!-- ================ 9. Prelim III — Barriers ================ -->
+<section>
+  <h2 class="slide-title">Preliminaries III &mdash; Barrier Functions and the CBF-QP</h2>
+  <div class="slide-body">
+    <p>A control barrier function<sup class="cite">[7,8]</sup> $B : \mathcal{X} \to \mathbb{R}$ defines the safe set $\mathcal{C} = \{x : B(x) \geq 0\}$. For a control-affine system $\dot x = f(x) + g(x)\,u$, forward invariance of $\mathcal{C}$ requires
+    $$ \sup_u \big[ L_f B(x) + L_g B(x)\,u + \alpha(B(x)) \big] \;\geq\; 0, \qquad \alpha \in \mathcal{K}. $$</p>
+    <p><strong>Specialize to Cartesian EE</strong> $p \in \mathbb{R}^3$ with obstacle $(c_j, r_j)$: $\; B_j(p) = \|p - c_j\| - (r_j + \delta)$. TACS evaluates $B_j$ on Tweedie-predicted EE positions $\hat{p}_h = \hat{x}_0[h,:3]$ &mdash; no dynamics model required.</p>
+    <p><strong>Per-step CBF-QP</strong><sup class="cite">[6,10]</sup>:
+    $$ u^\star = \arg\min_u \|u - u_\text{nom}\|^2 \;\; \text{s.t.} \;\; L_f B + L_g B\,u + \alpha(B) \geq 0. $$
+    Embedded in a $T$-step diffusion loop, this costs ${\sim}473$&nbsp;ms (SafeDiffuser). <strong>TACS design choice:</strong> use $B$ only as a signed-distance score modulating denoising &mdash; no QP, no control-affine assumption, no formal invariance.</p>
+    <div class="takeaway">Classical CBF-QP pays $T{\times}$ QP for formal invariance; TACS pays nothing for soft guidance.</div>
+  </div>
+  <div class="refs two-col">
+    <span class="ref-item"><strong>[6]</strong> Xiao et al., 2023 (SafeDiffuser).</span>
+    <span class="ref-item"><strong>[7,8]</strong> Ames et al., TAC 2017 / ECC 2019 (CBF).</span>
+    <span class="ref-item"><strong>[10]</strong> SafeFlow, 2025.</span>
+  </div>
+</section>
+
+<!-- ================ 10. Method divider ================ -->
+<section class="section-divider" data-background-color="#fdfdfc">
+  <div class="sec-num">&sect; 3</div>
+  <div class="sec-title">Method &mdash; TACS</div>
+</section>
+
+<!-- ================ 11. Problem formulation ================ -->
+<section>
+  <h2 class="slide-title">Problem Formulation &mdash; Three Architectural Challenges</h2>
+  <div class="slide-body">
+    <p><strong>Setting.</strong></p>
+    <ul>
+      <li><strong>Input:</strong> frozen action-space policy $\epsilon_\theta$; workspace obstacles $\{(c_j, r_j)\}_{j=1}^{M}$.</li>
+      <li><strong>Constraint:</strong> $B_j(p) = \|p - c_j\| - (r_j + \delta)$; require $B_j(\hat p_h) \geq 0 \; \forall\, h, j$.</li>
+      <li><strong>Goal:</strong> modify DDIM sampling to satisfy the constraint &mdash; <em>no retraining, no runtime QP</em>.</li>
+    </ul>
+    <p><strong>Why action-space safety is architecturally distinct from state-space safety:</strong></p>
+    <ol>
+      <li>Safety must be evaluated on <strong>task-relevant dimensions extracted from predicted actions</strong>, not on states in the denoised trajectory. <em style="color:var(--accent);">&rarr; TACS: Tweedie exposes $\hat{p}_h = \hat{x}_0[h,:3]$.</em></li>
+      <li>Observations condition the model <strong>globally</strong> and are absent from the generated trajectory, so guidance cannot operate on them. <em style="color:var(--accent);">&rarr; TACS: guide $\hat{x}_0$ only; leave $o$ untouched.</em></li>
+      <li>Guidance targets only a <strong>subset of action dimensions</strong> (3 of 10 for EE); the remaining dimensions &mdash; rotation, gripper &mdash; must adapt coherently. <em style="color:var(--accent);">&rarr; TACS: modify $[:3]$; DDIM re-noise rebuilds consistency.</em></li>
+    </ol>
+    <div class="takeaway">
+      Next: TACS addresses all three with a <strong>single intervention</strong> inside the DDIM loop.
+    </div>
+  </div>
+</section>
+
+<!-- ================ 12. Method diagram ================ -->
+<section>
+  <h2 class="slide-title">TACS &mdash; Barrier Guidance Inside the DDIM Loop</h2>
+  <div class="slide-body">
+    <img class="fig" src="assets/figures/fig_method_diagram.png" alt="TACS method diagram" style="max-height:54vh;">
+    <figcaption>TACS and PF differ in <em>where</em> the barrier enters the pipeline. <strong>Top (TACS):</strong> the gold <em>Barrier Guidance</em> block fires inside every one of $T$ DDIM iterations; the blue dashed arc closes the loop. <strong>Bottom (PF):</strong> $T$ unguided DDIM steps followed by a single post-hoc correction $a' = a + s\,\nabla\Phi(p)$ on the final action.</figcaption>
+    <div class="takeaway">TACS intervenes $T{\times}$ inside the loop; PF intervenes $1{\times}$ after &mdash; this in-loop compounding is what lets TACS Pareto-dominate PF.</div>
+  </div>
+  <div class="refs">
+    <span class="ref-item">$\hat{x}_0$-guidance lineage: DRaFT<sup class="cite">[31]</sup>, PIDM<sup class="cite">[32]</sup>, test-time alignment<sup class="cite">[40]</sup> &mdash; TACS differs in targeting action-space <em>safety</em> for manipulation.</span>
+    <span class="ref-item"><strong>[40]</strong> Kim et al., 2025 (test-time alignment).</span>
+  </div>
+</section>
+
+<!-- ================ 13. Guidance weight — three sub-panels laid out ================ -->
+<section>
+  <h2 class="slide-title">Guidance Weight $w(p)$ &mdash; Spatial Self-Gating with Bounded Gradient</h2>
+  <div class="slide-body">
+    <p style="font-size:0.82em; margin:0.05em 0 0.25em 0;">
+      Per obstacle $j$ with centre $c_j$, radius $r_j$:
+      $$ w(p) \;=\; \underbrace{\exp\!\left(-\tfrac{\max(B(p),\,0)}{\gamma}\right)}_{\text{how strong}} \cdot \underbrace{\mathbf{1}\!\big[\|p-c_j\| < \kappa(r_j+\delta)\big]}_{\text{where it acts}}, \qquad d_{h,j} = \tfrac{\hat p_h - c_j}{\|\hat p_h - c_j\|}. $$
+      $\gamma$ controls <strong>how quickly the push fades</strong>; $\kappa$ sets <strong>how far the field reaches</strong>. Unlike PF's $1/d^{2}$ &mdash; which blows up at the obstacle surface &mdash; TACS's push-slope is capped at $1/\gamma$, so it never explodes.
+    </p>
+    <div style="display:grid; grid-template-columns:1.15fr 1fr 1fr; gap:14px; align-items:end;">
+      <div style="display:flex; flex-direction:column; height:100%;">
+        <img src="assets/figures/fig_guidance_field_a.png" alt="panel a"
+             style="display:block; width:100%; max-height:38vh; object-fit:contain; margin-top:auto;">
+        <figcaption style="text-align:center; font-size:0.62em; margin-top:0.2em; white-space:nowrap;">
+          <strong>(a) 3D manifold $z{=}w(p)$:</strong> plateau over obstacle, cliff through the ring.
+        </figcaption>
+      </div>
+      <div style="display:flex; flex-direction:column; height:100%;">
+        <img src="assets/figures/fig_guidance_field_b.png" alt="panel b"
+             style="display:block; width:100%; max-height:38vh; object-fit:contain; margin-top:auto;">
+        <figcaption style="text-align:center; font-size:0.62em; margin-top:0.2em; white-space:nowrap;">
+          <strong>(b) Radial slice:</strong> TACS weight vs. normalized PF $1/d^{2}$.
+        </figcaption>
+      </div>
+      <div style="display:flex; flex-direction:column; height:100%;">
+        <img src="assets/figures/fig_guidance_field_c.png" alt="panel c"
+             style="display:block; width:100%; max-height:38vh; object-fit:contain; margin-top:auto;">
+        <figcaption style="text-align:center; font-size:0.62em; margin-top:0.2em; white-space:nowrap;">
+          <strong>(c) Gradient norm (log):</strong> TACS bounded by $1/\gamma$; PF diverges.
+        </figcaption>
+      </div>
+    </div>
+    <div class="takeaway" style="margin-top:0.25em; padding:0.35em 0.8em; font-size:0.8em;">
+      <strong>Full push</strong> inside &middot; <strong>tapered</strong> in the ring &middot; <strong>zero</strong> outside &mdash; position alone decides the push, no per-step tuning needed.
+    </div>
+  </div>
+</section>
+
+<!-- ================ 14. Algorithm (KaTeX typeset, verbatim Alg.1 in thesis) ================ -->
+<section>
+  <h2 class="slide-title">Algorithm 1 &mdash; TACS (thesis Alg.&nbsp;1)</h2>
+  <div class="slide-body">
+    <div class="algo">
+      <div class="algo-line"><span class="ln"></span><span><span class="kw">Require:</span>&nbsp; policy $\epsilon_\theta$, observation $o$, obstacles $\{(c_j, r_j)\}_{j=1}^{M}$, schedule $g_s(\cdot)$, normaliser $\phi$, steps $N$</span></div>
+      <div class="algo-line"><span class="ln">1:</span><span>$x_T \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ <span class="cmt">&#x2215;&#x2215; sample Gaussian noise</span></span></div>
+      <div class="algo-line"><span class="ln">2:</span><span><span class="kw">for</span> $i = 0, 1, \ldots, N-1$ <span class="kw">do</span></span></div>
+      <div class="algo-line indent-1"><span class="ln">3:</span><span></span><span>$t \leftarrow \text{timesteps}[i]$</span></div>
+      <div class="algo-line indent-1"><span class="ln">4:</span><span></span><span>$\hat{\epsilon} \leftarrow \epsilon_\theta(x_t, t, o)$ <span class="cmt">&#x2215;&#x2215; predict noise</span></span></div>
+      <div class="algo-line indent-1"><span class="ln">5:</span><span></span><span>$\hat{x}_0 \leftarrow \big(x_t - \sqrt{1-\bar\alpha_t}\, \hat\epsilon\big)/\sqrt{\bar\alpha_t}$ <span class="cmt">&#x2215;&#x2215; Tweedie prediction</span></span></div>
+      <div class="algo-line indent-1"><span class="ln">6:</span><span></span><span>$\hat{x}_0 \leftarrow \mathrm{clamp}(\hat{x}_0, -1, 1)$ <span class="cmt">&#x2215;&#x2215; normalised range</span></span></div>
+      <div class="algo-line indent-1"><span class="ln">7:</span><span></span><span>$\hat{a} \leftarrow \phi^{-1}(\hat{x}_0)$ <span class="cmt">&#x2215;&#x2215; unnormalise</span></span></div>
+      <div class="algo-line indent-1"><span class="ln">8:</span><span></span><span><span class="kw">for</span> $h = 0, \ldots, H-1$ <span class="kw">do</span></span></div>
+      <div class="algo-line indent-2"><span class="ln">9:</span><span></span><span>$\hat{p}_h \leftarrow \hat{a}[h, :3]$ <span class="cmt">&#x2215;&#x2215; predicted EE position</span></span></div>
+      <div class="algo-line indent-2"><span class="ln">10:</span><span></span><span><span class="kw">for</span> $j = 1, \ldots, M$ <span class="kw">do</span></span></div>
+      <div class="algo-line indent-2" style="grid-template-columns:2.1em 3.6em 1fr;"><span class="ln">11:</span><span></span><span>$d_{h,j} \leftarrow \big(\hat p_h - c_j\big)/\|\hat p_h - c_j\|,\quad w_{h,j} \leftarrow w(\hat p_h; c_j, r_j)$</span></div>
+      <div class="algo-line indent-2" style="grid-template-columns:2.1em 3.6em 1fr;"><span class="ln">12:</span><span></span><span class="hl">$\hat{a}[h, :3] \mathrel{+}= g_s(\tau_i)\cdot w_{h,j}\cdot d_{h,j}$ &nbsp; <span class="cmt" style="color:#0F4D92;">&#x2215;&#x2215; Barrier Guidance</span></span></div>
+      <div class="algo-line indent-2"><span class="ln">13:</span><span></span><span><span class="kw">end for</span></span></div>
+      <div class="algo-line indent-1"><span class="ln">14:</span><span></span><span><span class="kw">end for</span></span></div>
+      <div class="algo-line indent-1"><span class="ln">15:</span><span></span><span>$\hat{x}_0 \leftarrow \mathrm{clamp}(\phi(\hat{a}), -1, 1)$ <span class="cmt">&#x2215;&#x2215; renormalise and clamp</span></span></div>
+      <div class="algo-line indent-1"><span class="ln">16:</span><span></span><span>$x_{t-1} \leftarrow \sqrt{\bar\alpha_{t-1}}\, \hat x_0 + \sqrt{1-\bar\alpha_{t-1}}\, \hat\epsilon$ <span class="cmt">&#x2215;&#x2215; DDIM step</span></span></div>
+      <div class="algo-line"><span class="ln">17:</span><span><span class="kw">end for</span></span></div>
+      <div class="algo-line"><span class="ln">18:</span><span><span class="kw">return</span> $\phi^{-1}(x_0)$ as action trajectory</span></div>
+    </div>
+    <p style="font-size:0.8em; margin-top:0.5em;"><strong>Cost:</strong> one policy call per step (same as vanilla DDIM) plus a handful of vector adds for every horizon step and obstacle &mdash; no extra network calls, no gradients through kinematics. <strong>Measured: 4.27 it/s, same as vanilla.</strong></p>
+  </div>
+</section>
+
+<!-- ================ 15. Experiments divider ================ -->
+<section class="section-divider" data-background-color="#fdfdfc">
+  <div class="sec-num">&sect; 4</div>
+  <div class="sec-title">Experiments</div>
+</section>
+
+<!-- ================ 16. Experimental setup ================ -->
+<section>
+  <h2 class="slide-title">Experimental Setup</h2>
+  <div class="slide-body">
+    <div class="cols" style="gap:32px; align-items:center;">
+      <div style="flex:1.55;">
+        <img class="fig" src="assets/figures/fig_grid_multistage.png" alt="Task scenes" style="max-height:70vh; max-width:100%;">
+      </div>
+      <div style="flex:1;">
+        <h3 style="font-size:0.95em;">Tasks</h3>
+        <p style="font-size:0.78em; margin:0.15em 0;">Three robosuite<sup class="cite">[41]</sup> manipulation tasks, each with a single spherical obstacle (2 cm safety margin $\delta$):</p>
+        <ul style="font-size:0.76em; margin:0.1em 0;">
+          <li><strong>Lift</strong> &mdash; sphere in the lift path ($r=6$ cm).</li>
+          <li><strong>Can</strong> &mdash; sphere blocking the approach ($r=10$ cm).</li>
+          <li><strong>Square</strong> &mdash; sphere at the workspace centre ($r=10$ cm).</li>
+        </ul>
+        <h3 style="margin-top:0.3em; font-size:0.95em;">Protocol</h3>
+        <ul style="font-size:0.76em; margin:0.1em 0;">
+          <li>Pretrained DP checkpoints (chi2023) from robomimic<sup class="cite">[1]</sup>, weights frozen &mdash; <em>training-free</em>.</li>
+          <li>3 seeds $\times$ 50 episodes per method per task.</li>
+          <li>Baselines: vanilla DP, post-hoc potential field (PF).</li>
+          <li>Metrics: success rate, violation rate, inference speed.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="refs">
+    <span class="ref-item"><strong>[41]</strong> Zhu et al., 2020 (robosuite). &nbsp; <strong>[1]</strong> Mandlekar et al., CoRL 2021 (robomimic).</span>
+  </div>
+</section>
+
+<!-- ================ 17. Demo video — full-bleed, centered, maximized ================ -->
+<section class="video-slide" data-background-color="#0b0b0b" style="padding:4px 4px 6px 4px;">
+  <h2 class="slide-title"
+      style="color:#fff; border-color:#4A7BB8; text-align:center;
+             margin:0 auto 3px auto; font-size:0.78em;
+             padding-bottom:3px; border-bottom-width:1px;
+             max-width:95%;">
+    Rollout Comparison &mdash; Vanilla vs.&nbsp;PF vs.&nbsp;TACS
+  </h2>
+  <div class="slide-body"
+       style="display:flex; flex-direction:column; justify-content:center;
+              align-items:center; flex:1 1 auto; min-height:0;">
+    <video loop muted playsinline preload="none"
+           style="width:100%; height:auto; max-width:100%; max-height:100%;
+                  object-fit:contain; display:block; margin:0 auto; background:#000;">
+      <source src="assets/videos/demo_grid_v8.mp4" type="video/mp4">
+    </video>
+    <figcaption style="color:#ccc; margin-top:3px; text-align:center;
+                       font-size:0.55em; line-height:1.2;">
+      <strong style="color:#fff;">Vanilla</strong> (collides) &nbsp;·&nbsp;
+      <strong style="color:#fff;">PF</strong> (over-corrects) &nbsp;·&nbsp;
+      <strong style="color:#fff;">TACS</strong> (clean, task-complete)
+      &nbsp;&mdash;&nbsp; looped across Lift, Can, Square
+    </figcaption>
+  </div>
+</section>
+
+<!-- ================ 18. Main result: Pareto + Table 2 ================ -->
+<section>
+  <h2 class="slide-title">Main Result &mdash; Success vs.&nbsp;Violation Pareto Front</h2>
+  <div class="slide-body">
+    <div style="display:grid; grid-template-columns:1.35fr 1fr; gap:18px; align-items:center;">
+      <div>
+        <img src="assets/figures/fig_pareto_front.png" alt="Pareto front"
+             style="display:block; width:100%; max-height:72vh; object-fit:contain;">
+        <figcaption style="font-size:0.66em;"><strong>Upper-left is better</strong> (higher success, fewer violations). Markers = one $g_s$ setting; curves trace the full sweep (TACS blue, PF red, vanilla gray star). Shaded = region where TACS beats PF. 3 seeds $\times$ 50 episodes per point.</figcaption>
+      </div>
+      <div>
+        <p style="font-size:0.82em; margin:0 0 0.3em 0;">
+          <strong>Paper Table&nbsp;2.</strong> Mean &plusmn; std at recommended g<sub>s</sub> (3 seeds &times; 50 eps); all methods 4.27 it/s.
+        </p>
+        <table style="font-size:0.7em; width:100%;">
+          <thead>
+          <tr><th>Task</th><th>Method</th><th>Success&nbsp;(%)</th><th>Violation&nbsp;(%)</th></tr>
+          </thead>
+          <tbody>
+          <tr><td rowspan="3"><strong>Lift</strong></td>
+              <td>Vanilla</td><td>100.0 &plusmn; 0.0</td><td>6.5 &plusmn; 3.4</td></tr>
+          <tr><td>PF (g<sub>s</sub>=0.02)</td><td>96.7 &plusmn; 0.9</td><td>0.6 &plusmn; 0.1</td></tr>
+          <tr class="total"><td><strong>TACS (g<sub>s</sub>=0.005)</strong></td>
+              <td><strong>100.0 &plusmn; 0.0</strong></td><td><strong>0.4 &plusmn; 0.1</strong></td></tr>
+          <tr><td rowspan="3"><strong>Can</strong></td>
+              <td>Vanilla</td><td>98.7 &plusmn; 1.9</td><td>3.5 &plusmn; 0.5</td></tr>
+          <tr><td>PF (g<sub>s</sub>=0.1)</td><td>97.3 &plusmn; 1.9</td><td>2.6 &plusmn; 0.2</td></tr>
+          <tr class="total"><td><strong>TACS (g<sub>s</sub>=0.02)</strong></td>
+              <td><strong>98.7 &plusmn; 0.9</strong></td><td><strong>1.4 &plusmn; 0.0</strong></td></tr>
+          <tr><td rowspan="3"><strong>Square</strong></td>
+              <td>Vanilla</td><td>94.0 &plusmn; 3.3</td><td>21.9 &plusmn; 3.0</td></tr>
+          <tr><td>PF (g<sub>s</sub>=0.02)</td><td>76.7 &plusmn; 3.4</td><td>8.8 &plusmn; 1.2</td></tr>
+          <tr class="total"><td><strong>TACS (g<sub>s</sub>=0.01)</strong></td>
+              <td><strong>88.7 &plusmn; 2.5</strong></td><td><strong>12.0 &plusmn; 2.5</strong></td></tr>
+          </tbody>
+        </table>
+        <div class="takeaway" style="font-size:0.82em; margin-top:0.5em; line-height:1.45;">
+          <div><strong>Lift:</strong> 16&times; fewer violations, no success loss.</div>
+          <div><strong>Can:</strong> 60% fewer violations, no success loss.</div>
+          <div style="white-space:nowrap;"><strong>Square:</strong> TACS dominates PF at every $g_s$.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================ 19. Statistical validation ================ -->
+<section>
+  <h2 class="slide-title">Statistical Validation &mdash; 5-Seed Lift Study</h2>
+  <div class="slide-body">
+    <div style="display:grid; grid-template-columns:1.55fr 1fr; gap:20px; align-items:center;">
+      <div>
+        <img src="assets/figures/fig_5seed_validation.png" alt="5-seed validation"
+             style="display:block; width:100%; max-height:74vh; object-fit:contain;">
+        <figcaption style="font-size:0.7em; margin-top:0.25em;">
+          <strong>5 seeds &times; 50 episodes = 250 rollouts on Lift</strong> at $g_s{=}0.005$. Per-seed violation rates for Vanilla (gray) vs.&nbsp;TACS (blue) &mdash; does the Lift win&ndash;win hold across seeds, or was it a lucky run?
+        </figcaption>
+      </div>
+      <div>
+        <p style="font-size:0.78em; margin:0 0 0.4em 0; color:#333;">
+          <strong>Q:</strong> is the Lift win&ndash;win just a lucky seed?<br>
+          <strong>A:</strong> no &mdash; all four metrics below hold.
+        </p>
+        <div class="takeaway" style="font-size:0.78em; line-height:1.45; padding:0.5em 0.8em;">
+          <div style="margin-bottom:0.45em;">
+            <strong>20&times; fewer violations</strong> on average<br>
+            <span style="color:#555;">$6.60\% \to 0.32\%$ mean violation rate</span>
+          </div>
+          <div style="margin-bottom:0.45em;">
+            <strong>23&times; more stable</strong> across seeds<br>
+            <span style="color:#555;">run-to-run jitter $\sigma{:}\;3.43\% \to 0.15\%$</span>
+          </div>
+          <div style="margin-bottom:0.45em;">
+            <strong>Task success preserved</strong><br>
+            <span style="color:#555;">$98.4\% \to 99.6\%$ &mdash; change is noise (Welch $p{=}0.306$)</span>
+          </div>
+          <div>
+            <strong>Violation drop is real, not luck</strong><br>
+            <span style="color:#555;">Welch $t$-test on violation: $p{=}0.015$ ($< 0.05$)</span>
+          </div>
+        </div>
+        <p style="font-size:0.64em; color:#666; margin-top:0.4em; font-style:italic;">
+          Can / Square 5-seed validation left for camera-ready; the 3-seed Pareto front already shows consistent improvement on all three tasks.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================ 20. Ablation — adaptive vs constant schedule (split panels) ================ -->
+<section>
+  <h2 class="slide-title">Ablation &mdash; Guidance-Scale Sensitivity on Lift and Square</h2>
+  <div class="slide-body">
+    <div style="display:grid; grid-template-columns:1.15fr 1fr; gap:22px; align-items:center; height:100%;">
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <img src="assets/figures/fig_gs_ablation_lift.png" alt="Lift gs sweep"
+             style="display:block; width:100%; max-height:34vh; object-fit:contain;">
+        <img src="assets/figures/fig_gs_ablation_square.png" alt="Square gs sweep"
+             style="display:block; width:100%; max-height:34vh; object-fit:contain;">
+      </div>
+      <div>
+        <p style="font-size:0.82em; margin:0 0 0.4em 0;">
+          Left: violation rate vs. g<sub>s</sub> (log-x, ~40&times; range). <strong>Lift:</strong> TACS hits 0% at g<sub>s</sub>=0.02; PF needs g<sub>s</sub>=0.1 &mdash; TACS runs at 5&times; smaller guidance scale. <strong>Square:</strong> TACS at g<sub>s</sub>=0.05 already beats PF's best (0.4% vs 3.0%).
+        </p>
+        <p style="font-size:0.80em; margin:0 0 0.2em 0;">
+          <strong>Paper Table&nbsp;3.</strong> Schedule ablation on Lift and Square at g<sub>s</sub>=0.01 (3 seeds &times; 50 eps).
+        </p>
+        <table style="font-size:0.64em; width:100%;">
+          <thead>
+          <tr><th>Task</th><th>Schedule</th><th>Success&nbsp;(%)</th><th>Violation&nbsp;(%)</th></tr>
+          </thead>
+          <tbody>
+          <tr><td rowspan="4"><strong>Lift</strong></td>
+              <td>Constant</td><td>92.7 &plusmn; 3.8</td><td>0.2 &plusmn; 0.0</td></tr>
+          <tr><td>Linear</td><td>92.7 &plusmn; 2.5</td><td>0.2 &plusmn; 0.0</td></tr>
+          <tr><td>Cosine</td><td>92.7 &plusmn; 3.8</td><td>0.2 &plusmn; 0.0</td></tr>
+          <tr><td>Sqrt</td><td>92.7 &plusmn; 3.8</td><td>0.2 &plusmn; 0.0</td></tr>
+          <tr><td rowspan="4"><strong>Square</strong></td>
+              <td>Constant</td><td>89.3 &plusmn; 2.5</td><td>12.0 &plusmn; 2.5</td></tr>
+          <tr><td>Linear</td><td>87.3 &plusmn; 2.5</td><td>12.6 &plusmn; 2.0</td></tr>
+          <tr><td>Cosine</td><td>87.3 &plusmn; 1.9</td><td>12.4 &plusmn; 2.9</td></tr>
+          <tr><td>Sqrt</td><td>88.7 &plusmn; 0.9</td><td>12.2 &plusmn; 2.9</td></tr>
+          </tbody>
+        </table>
+        <div class="takeaway" style="font-size:0.78em; margin-top:0.4em; line-height:1.5;">
+          All four schedules statistically indistinguishable: spatial $w(p)$ already suppresses early-step guidance.<br>
+          <strong>Constant is the recommended default.</strong>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================ 21. In-loop compounding (split panels) ================ -->
+<section>
+  <h2 class="slide-title">Why It Works &mdash; In-Loop Compounding</h2>
+  <div class="slide-body">
+    <div style="display:grid; grid-template-columns:1.15fr 1fr; gap:22px; align-items:center; height:100%;">
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <img src="assets/figures/fig_compounding_a.png" alt="full denoising trajectory"
+             style="display:block; width:100%; max-height:34vh; object-fit:contain;">
+        <img src="assets/figures/fig_compounding_b.png" alt="late-denoising zoom"
+             style="display:block; width:100%; max-height:34vh; object-fit:contain;">
+      </div>
+      <div>
+        <p>Tweedie-predicted EE distance $\|\hat p_h - c\|$ across denoising progress $\tau = i/N$, on trajectories that come close to the obstacle.</p>
+        <p><strong>(a) Full trajectory.</strong> Post-warmup, TACS (blue) sits above the safety bound $r+\delta$ (orange dashed); Vanilla (gray) hovers just at the boundary.</p>
+        <p><strong>(b) Late-denoising zoom.</strong> Per-step nudges <em>compound</em> along the DDIM chain &mdash; TACS accumulates a <strong>~2 mm outward bias</strong> over Vanilla (paired $t$-test, $p{<}10^{-5}$; 76% of calls push outward).</p>
+        <div class="takeaway" style="text-wrap:balance;">
+          At the recommended operating points, TACS matches PF's safety at $\sim\!10{\times}$ smaller $g_s$ (Lift: 0.005 vs. 0.05) &mdash; the reason in-loop guidance beats post-hoc projection.
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================ 22. Summary (moved BEFORE limitations) ================ -->
+<section>
+  <h2 class="slide-title">Conclusion &mdash; Contribution Summary</h2>
+  <div class="slide-body">
+    <ol style="text-wrap:pretty; line-height:1.65;">
+      <li style="margin-bottom:0.55em;"><strong>Training-free safety guidance at inference time</strong> for action-space diffusion policies &mdash; filling the gap between state-space safe-diffusion<sup class="cite">[6,9,14]</sup> and reward-only action-space guidance<sup class="cite">[21,22]</sup>.</li>
+      <li style="margin-bottom:0.55em;"><strong>Tweedie-time formulation:</strong> evaluate $B_j$ on $\hat p_h = \phi^{-1}(\hat x_0)[h,:3]$ and apply a closed-form repulsive correction &mdash; no QP solver, no dynamics modelling, no differentiable kinematics. Guides only EE-position dimensions; the model coherently adapts rotation and gripper.</li>
+      <li style="margin-bottom:0.55em;"><strong>Bounded-gradient spatial self-gating</strong> $w(p)$ &mdash; a numerically stable alternative to PF's $1/d^{2}$ divergence at the obstacle centre.</li>
+      <li style="margin-bottom:0.55em;"><strong>Empirical validation:</strong> strictly better Pareto fronts than PF on Lift / Can / Square; statistically significant win&ndash;win on Lift ($p{=}0.015$); 4.27 it/s with no measurable overhead.</li>
+      <li><strong>Ablation finding:</strong> adaptive $g_s(\tau)$ is dominated by spatial self-gating &mdash; <em>constant schedule is recommended as the default</em>.</li>
+    </ol>
+  </div>
+</section>
+
+<!-- ================ 23. Limitations ================ -->
+<section>
+  <h2 class="slide-title">Limitations and Future Work</h2>
+  <div class="slide-body">
+    <p><strong>Experimental scope.</strong> Single spherical obstacles at fixed positions on three simulation tasks; multi-obstacle, complex-geometry, and randomised-placement extensions are straightforward but not yet validated. Real-robot deployment requires perception-based obstacle detection.</p>
+    <p><strong>Action-space scope.</strong> TACS requires the policy to output absolute end-effector positions. Velocity-delta policies need integration ($\hat p_h = p_0 + \sum_{k \leq h} \Delta \hat p_k$; error accumulates). Joint-space policies need a differentiable forward-kinematics map, adding per-step Jacobian cost proportional to horizon&nbsp;&times;&nbsp;obstacles&nbsp;&times;&nbsp;DOF.</p>
+    <p><strong>Soft guidance, no formal guarantees.</strong> Complementing TACS with a hard safety layer<sup class="cite">[39]</sup> for deployment-critical scenarios is a natural extension.</p>
+    <p><strong>Relation to concurrent work.</strong> CoDiG<sup class="cite">[9]</sup> applies the same principle of constraint-guided denoising to 2D state-space trajectories for autonomous racing; TACS addresses the distinct challenges of action-space policies but shares the limitation that guidance strength requires task-specific tuning.</p>
+    <p><strong>Future directions.</strong> Learned safety critics replacing analytic barriers; dynamic obstacle tracking via perception updates between inference calls; formal forward-invariance bounds under in-loop guidance.</p>
+  </div>
+</section>
+
+<!-- ================ 24. Thank you ================ -->
+<section class="title-slide" data-background-color="#fdfdfc">
+  <div class="title" style="font-size:2.4em;">Thank you</div>
+  <div class="subtitle">Questions &amp; Discussion</div>
+  <div class="committee">
+    Advisor: Prof. Gilbert Yang Ye<br>
+    Committee: Prof. Taskin Padir &nbsp;·&nbsp; Prof. Zhi Tan
+  </div>
+  <div class="date" style="margin-top:2em;">
+    <em>Rongxuan Zhou &nbsp;·&nbsp; zhou.rongx@northeastern.edu &nbsp;·&nbsp; April 2026</em>
+  </div>
+</section>
+
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/plugin/math/math.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/plugin/notes/notes.js"></script>
+<script>
+Reveal.initialize({
+  hash: true,
+  slideNumber: 'c/t',
+  controls: true,
+  progress: true,
+  transition: 'none',        // disable GPU-animated transitions → no renderer stress
+  transitionSpeed: 'fast',
+  backgroundTransition: 'none',
+  width: 1280,
+  height: 800,
+  margin: 0.04,
+  center: false,       // we control vertical centering ourselves via flexbox
+  katex: {
+    version: 'latest',
+    delimiters: [
+      { left: '$$', right: '$$', display: true },
+      { left: '$',  right: '$',  display: false }
+    ]
+  },
+  plugins: [ RevealMath.KaTeX, RevealNotes ]
+});
+
+/* Defensive video lifecycle:
+ *  - On slide change: pause + release decoders for all non-current videos,
+ *    then explicitly load+play videos on the current slide.
+ *  - Only one video ever has an active decoder at a time → no GPU / decoder
+ *    pressure from background slides.
+ *  - `preload="none"` means the video isn't fetched until load() is called. */
+function manageVideos() {
+  const current = Reveal.getCurrentSlide();
+  document.querySelectorAll('video').forEach(v => {
+    if (current && current.contains(v)) {
+      if (v.readyState === 0) v.load();   // trigger initial fetch
+      if (v.paused) {
+        const p = v.play();
+        if (p && p.catch) p.catch(() => {});
+      }
+    } else {
+      if (!v.paused) v.pause();
+    }
+  });
+}
+Reveal.on('ready',        manageVideos);
+Reveal.on('slidechanged', manageVideos);
+</script>
+</body>
+</html>

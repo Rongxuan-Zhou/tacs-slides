@@ -1,0 +1,327 @@
+/* Academic presentation theme — thesis defense
+ * Typography: Charter / Palatino fallback (serif, conservative, Beamer-like)
+ * Palette: tacsblue #0F4D92 (from paper), pfred #B64342, muted greys
+ */
+
+:root {
+  --accent: #0F4D92;
+  --accent-light: #4A7BB8;
+  --pf-red: #B64342;
+  --ink: #1a1a1a;
+  --muted: #555;
+  --rule: #cfd5dc;
+  --bg: #fdfdfc;
+  --mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --serif: "Charter", "Palatino", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  --sans: "Inter", "Helvetica Neue", Arial, sans-serif;
+}
+
+.reveal {
+  font-family: var(--serif);
+  font-size: 26px;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.reveal .slides {
+  text-align: left;
+}
+
+.reveal .slides > section,
+.reveal .slides > section > section {
+  padding: 14px 40px 52px 40px;   /* reserve ~48px at bottom for refs strip */
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+}
+.reveal .slides > section > .slide-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+/* Title / divider / thank-you slides — center vertically AND horizontally. */
+.reveal .slides > section.title-slide,
+.reveal .slides > section.section-divider {
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 40px;
+}
+.reveal .slides > section.title-slide > *,
+.reveal .slides > section.section-divider > * {
+  width: 100%;
+  max-width: 1100px;
+}
+
+
+/* ---- Headings ---- */
+.reveal h1, .reveal h2, .reveal h3, .reveal h4 {
+  font-family: var(--serif);
+  color: var(--accent);
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+  margin-bottom: 0.4em;
+  line-height: 1.15;
+}
+.reveal h1 { font-size: 1.9em; }
+.reveal h2 { font-size: 1.4em; }
+.reveal h3 { font-size: 1.05em; color: var(--ink); }
+
+/* Slide titles — underline accent, classic academic */
+.slide-title {
+  border-bottom: 1.5px solid var(--accent);
+  padding-bottom: 0.25em;
+  margin-bottom: 0.6em;
+}
+
+/* ---- Body text ---- */
+.reveal p, .reveal li {
+  line-height: 1.45;
+  color: var(--ink);
+  orphans: 2;
+  widows: 2;
+}
+/* Note: text-wrap: pretty / balance disabled — they caused layout-calc
+ * spikes on complex slides (e.g. 12-row Table 1) and Chrome renderer
+ * instability. Manually tightened copy instead. */
+.reveal strong { color: var(--accent); font-weight: 600; }
+.reveal em { color: var(--muted); }
+
+/* ---- Lists ---- */
+.reveal ul, .reveal ol { margin-left: 1.2em; }
+.reveal li { margin-bottom: 0.25em; }
+
+/* ---- Code / math ---- */
+.reveal code {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  background: #f3f4f6;
+  padding: 0.1em 0.35em;
+  border-radius: 3px;
+  color: #2a3540;
+}
+
+/* Algorithm pseudocode block — KaTeX-friendly */
+.algo {
+  background: #f7f8fa;
+  border-left: 3px solid var(--accent);
+  padding: 0.6em 1.2em 0.6em 1.4em;
+  font-family: var(--serif);
+  font-size: 0.72em;
+  line-height: 1.55;
+  color: var(--ink);
+  margin: 0.2em 0;
+}
+.algo .algo-line {
+  display: grid;
+  grid-template-columns: 2.1em 1fr;
+  align-items: baseline;
+  margin-bottom: 2px;
+}
+.algo .algo-line.indent-1  { grid-template-columns: 2.1em 1.2em 1fr; }
+.algo .algo-line.indent-2  { grid-template-columns: 2.1em 2.4em 1fr; }
+.algo .ln { color: #9aa0a6; font-variant-numeric: tabular-nums; text-align: right; padding-right: 0.5em; }
+.algo .kw { font-weight: 600; color: var(--accent); }
+.algo .cmt { color: #7a8391; font-style: italic; font-family: var(--serif); margin-left: 0.6em; }
+.algo .hl { background: rgba(15,77,146,0.08); padding: 1px 4px; border-radius: 3px; font-weight: 500; }
+.algo .katex { font-size: 1.0em; }
+
+/* ---- Title slide ---- */
+.title-slide { text-align: center; }
+.title-slide .title {
+  font-size: 1.9em;
+  color: var(--accent);
+  font-weight: 600;
+  margin-bottom: 0.4em;
+  line-height: 1.2;
+}
+.title-slide .subtitle {
+  font-size: 1.0em;
+  color: var(--muted);
+  font-style: italic;
+  margin-bottom: 1.5em;
+}
+.title-slide .author {
+  font-size: 1.1em;
+  margin-top: 1em;
+}
+.title-slide .affil {
+  font-size: 0.85em;
+  color: var(--muted);
+  margin-top: 0.3em;
+}
+.title-slide .committee {
+  font-size: 0.8em;
+  color: var(--muted);
+  margin-top: 2em;
+  line-height: 1.6;
+}
+.title-slide .date {
+  font-size: 0.8em;
+  color: var(--muted);
+  margin-top: 1.2em;
+}
+
+/* ---- Video frames ---- */
+video.fill {
+  width: 100%;
+  height: auto;
+  max-height: 75vh;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto;
+  border: 1px solid var(--rule);
+  background: #000;
+}
+video.half { max-height: 55vh; }
+
+/* ---- Figures ---- */
+.reveal img.fig {
+  display: block;
+  margin: 0 auto;
+  max-height: 68vh;
+  max-width: 96%;
+  object-fit: contain;
+}
+.reveal img.fig-tall { max-height: 75vh; }
+.reveal img.fig-wide { max-width: 100%; max-height: 55vh; }
+
+figcaption {
+  text-align: center;
+  font-size: 0.72em;
+  color: var(--muted);
+  font-style: italic;
+  margin-top: 0.4em;
+}
+
+/* ---- Two-column ---- */
+.cols { display: flex; gap: 30px; align-items: center; }
+.cols > div { flex: 1; }
+.cols-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+
+/* ---- Key numbers / callout cards ---- */
+.kpi {
+  display: inline-block;
+  padding: 0.6em 1em;
+  margin: 0.3em;
+  border-left: 3px solid var(--accent);
+  background: #f6f8fb;
+}
+.kpi .num {
+  display: block;
+  font-size: 1.5em;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.kpi .label {
+  font-size: 0.75em;
+  color: var(--muted);
+}
+
+/* ---- Takeaway box ---- */
+.takeaway {
+  margin-top: 0.8em;
+  padding: 0.6em 1em;
+  background: #f6f8fb;
+  border-left: 3px solid var(--accent);
+  font-style: italic;
+  font-size: 0.92em;
+}
+
+/* ---- Tables ---- */
+.reveal table {
+  font-size: 0.82em;
+  border-collapse: collapse;
+  margin: 0.5em auto;
+}
+.reveal table th, .reveal table td {
+  padding: 0.3em 0.75em;
+  border-bottom: 1px solid var(--rule);
+}
+.reveal table th {
+  color: var(--accent);
+  border-bottom: 1.5px solid var(--accent);
+  font-weight: 600;
+}
+.reveal table tr.total td {
+  border-top: 1px solid var(--ink);
+  font-weight: 600;
+}
+
+/* Opt-in: center all cells (th + td). Reveal's base CSS left-aligns td,
+ * so inline text-align on <table> doesn't propagate — need a direct rule. */
+.reveal table.tbl-center th,
+.reveal table.tbl-center td {
+  text-align: center;
+}
+
+/* ---- Math display (KaTeX) ---- */
+.katex-display { margin: 0.5em 0 !important; }
+
+/* ---- Footer: slide number + nav hint ---- */
+.reveal .slide-number {
+  font-family: var(--serif);
+  font-size: 14px;
+  color: var(--muted);
+  background: transparent;
+}
+
+/* Hide default reveal progress bar — keep it clean */
+.reveal .progress { color: var(--accent); }
+
+/* ---- Citation footer — small-text refs at bottom of slide ----
+ * Flows at end of section content so it never overlaps body text.
+ * Use .refs.two-col / .refs.three-col for dense citation lists. */
+/* Pinned footnote strip at the true bottom of every slide.
+ * The separator rule sits just above the strip; 14px gap separates it
+ * from main content so long bodies never touch the line. */
+.refs {
+  position: absolute;
+  left: 40px;
+  right: 40px;
+  bottom: 10px;
+  padding-top: 0.4em;
+  border-top: 1px solid var(--rule);
+  font-size: 0.48em;
+  color: #7a7a7a;
+  font-style: italic;
+  line-height: 1.5;
+  column-gap: 1.8em;
+  column-rule: 1px solid #eee;
+}
+.refs.two-col   { column-count: 2; }
+.refs.three-col { column-count: 3; font-size: 0.46em; }
+.refs strong { color: #4a4a4a; font-weight: 600; font-style: normal; }
+.refs .ref-item { display: block; break-inside: avoid; margin-bottom: 2px; }
+
+/* Inline citation mark — superscript style, clickable feel */
+sup.cite {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.65em;
+  font-style: normal;
+  margin-left: 1px;
+}
+
+/* Section divider slide — big chapter number */
+.section-divider {
+  text-align: center;
+  padding-top: 20vh !important;
+}
+.section-divider .sec-num {
+  font-size: 4em;
+  color: var(--accent);
+  font-weight: 300;
+  margin-bottom: 0.1em;
+}
+.section-divider .sec-title {
+  font-size: 1.6em;
+  color: var(--ink);
+  font-weight: 500;
+}
